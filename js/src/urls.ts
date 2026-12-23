@@ -56,6 +56,18 @@ export const contentsApiUrl = (
 export const isSelfContainedTarget = (href: string): boolean =>
     href.startsWith('#') || href.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(href);
 
+// One segment of a link's path, decoded. Left as written when it is not valid
+// percent-encoding (`100%.md`), or when decoding would add a separator: `%2F` is
+// part of a name, and turning it into `/` would change which file is meant.
+const decodeSegment = (segment: string): string => {
+    try {
+        const decoded = decodeURIComponent(segment);
+        return decoded.includes('/') ? segment : decoded;
+    } catch {
+        return segment;
+    }
+};
+
 /**
  * Rewrite a link found inside a fetched document so it still goes where its
  * author meant.
@@ -63,8 +75,11 @@ export const isSelfContainedTarget = (href: string): boolean =>
  * `[Rules](rules.md)` works on GitHub because the document is read from inside
  * the repository. Rendered on a website at `/docs/getting-started`, the browser
  * would resolve that against the site and 404. Relative targets are therefore
- * pointed back at the source repository on the same ref, with any `#fragment`
- * carried along untouched. Self-contained targets are returned unchanged.
+ * pointed back at the source repository on the same ref, with any `?query` and
+ * `#fragment` carried along untouched. Self-contained targets are returned
+ * unchanged. A target is a URL, so its path may already be percent-encoded
+ * (`the%20rules.md` is how markdown spells a name with a space); it is decoded
+ * before it is resolved, so that it is not encoded twice.
  *
  * `fromPath` is the path of the document the link was found in, so
  * document-relative targets resolve against its directory the way they do on
@@ -79,19 +94,20 @@ export const resolveDocLink = (
         return href;
     }
     const ref = options.ref ?? DEFAULT_REF;
-    const [target, ...fragmentParts] = href.split('#');
-    const fragment = fragmentParts.length > 0 ? `#${fragmentParts.join('#')}` : '';
+    const suffixAt = href.search(/[?#]/);
+    const target = suffixAt === -1 ? href : href.slice(0, suffixAt);
+    const suffix = suffixAt === -1 ? '' : href.slice(suffixAt);
     if (target === '') {
         return href;
     }
-    const resolved = resolveRepoPath(options.fromPath ?? '', target);
+    const resolved = resolveRepoPath(options.fromPath ?? '', target.split('/').map(decodeSegment).join('/'));
     if (resolved === null) {
         // The link climbs out of the repository. There is nothing above the
         // repository root to point at, so it is left as written rather than
         // turned into a URL that is confidently wrong.
         return href;
     }
-    return `${blobUrl(repo, resolved, ref)}${fragment}`;
+    return `${blobUrl(repo, resolved, ref)}${suffix}`;
 };
 
 /**

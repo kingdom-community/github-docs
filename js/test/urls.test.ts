@@ -134,6 +134,28 @@ describe('resolveDocLink', () => {
         );
     });
 
+    it('does not encode an already encoded path a second time', () => {
+        const encoded = 'https://github.com/acme-guild/handbook/blob/HEAD/handbook/the%20rules.md';
+        expect(resolveDocLink(REPO, 'the%20rules.md', {fromPath: 'handbook/a.md'})).toBe(encoded);
+        expect(resolveDocLink(REPO, 'the rules.md', {fromPath: 'handbook/a.md'})).toBe(encoded);
+    });
+
+    it('encodes a percent sign that is part of the name', () => {
+        expect(resolveDocLink(REPO, '100%.md')).toBe('https://github.com/acme-guild/handbook/blob/HEAD/100%25.md');
+    });
+
+    it('carries a query along untouched, with or without a fragment', () => {
+        const rules = 'https://github.com/acme-guild/handbook/blob/HEAD/rules.md';
+        expect(resolveDocLink(REPO, 'rules.md?plain=1')).toBe(`${rules}?plain=1`);
+        expect(resolveDocLink(REPO, 'rules.md?plain=1#L3')).toBe(`${rules}?plain=1#L3`);
+        expect(resolveDocLink(REPO, 'rules.md#a?b')).toBe(`${rules}#a?b`);
+        expect(resolveDocLink(REPO, '?plain=1')).toBe('?plain=1');
+    });
+
+    it('does not let an encoded .. climb out of the repository', () => {
+        expect(resolveDocLink(REPO, '%2e%2e/x.md')).toBe('%2e%2e/x.md');
+    });
+
     it('leaves a link that climbs out of the repository as written', () => {
         expect(resolveDocLink(REPO, '../../etc/passwd', {fromPath: 'handbook/a.md'})).toBe('../../etc/passwd');
     });
